@@ -14,3 +14,9 @@ spring:
 
 server:
   port: ${PORT:8080}
+
+app:
+  jwt:
+    # base64 HMAC-SHA256 key, at least 32 bytes; no default, so the app never starts with a known key
+    secret: ${JWT_SECRET}
+    duracion: PT1H
