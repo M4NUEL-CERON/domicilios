@@ -4,7 +4,9 @@ import com.manuelceron.pedidos.application.PedidoNoEncontradoException;
 import com.manuelceron.pedidos.application.port.in.CambiarEstadoPedidoUseCase;
 import com.manuelceron.pedidos.application.port.in.ConsultarPedidosUseCase;
 import com.manuelceron.pedidos.application.port.in.CrearPedidoUseCase;
+import com.manuelceron.pedidos.application.port.out.EventosPedidoPort;
 import com.manuelceron.pedidos.application.port.out.PedidoRepositoryPort;
+import com.manuelceron.pedidos.domain.event.EventoPedido;
 import com.manuelceron.pedidos.domain.model.Actor;
 import com.manuelceron.pedidos.domain.model.EstadoPedido;
 import com.manuelceron.pedidos.domain.model.ItemPedido;
@@ -13,6 +15,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
@@ -24,10 +27,12 @@ import java.util.UUID;
 public class PedidoService implements CrearPedidoUseCase, CambiarEstadoPedidoUseCase, ConsultarPedidosUseCase {
 
     private final PedidoRepositoryPort pedidos;
+    private final EventosPedidoPort eventos;
     private final Clock clock;
 
-    public PedidoService(PedidoRepositoryPort pedidos, Clock clock) {
+    public PedidoService(PedidoRepositoryPort pedidos, EventosPedidoPort eventos, Clock clock) {
         this.pedidos = pedidos;
+        this.eventos = eventos;
         this.clock = clock;
     }
 
@@ -35,7 +40,10 @@ public class PedidoService implements CrearPedidoUseCase, CambiarEstadoPedidoUse
     @Override
     @Transactional
     public Pedido crear(UUID clienteId, UUID restauranteId, List<ItemPedido> items) {
-        return pedidos.guardar(Pedido.crear(clienteId, restauranteId, items, clock.instant()));
+        Instant ahora = clock.instant();
+        Pedido pedido = pedidos.guardar(Pedido.crear(clienteId, restauranteId, items, ahora));
+        eventos.registrar(EventoPedido.creado(pedido, ahora)); // same transaction: both rows or none
+        return pedido;
     }
 
     // load + change + save in ONE transaction: the JPA @Version check turns a concurrent change into a conflict
@@ -44,7 +52,9 @@ public class PedidoService implements CrearPedidoUseCase, CambiarEstadoPedidoUse
     public Pedido cambiarEstado(UUID pedidoId, EstadoPedido destino, Actor actor) {
         Pedido pedido = buscarPorId(pedidoId, actor);
         pedido.cambiarEstado(destino, actor);
-        return pedidos.guardar(pedido);
+        Pedido guardado = pedidos.guardar(pedido);
+        eventos.registrar(EventoPedido.estadoCambiado(guardado, clock.instant()));
+        return guardado;
     }
 
     @Override

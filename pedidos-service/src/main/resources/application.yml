@@ -11,6 +11,11 @@ spring:
     hibernate:
       # Flyway owns the schema; Hibernate only checks that the entities match it
       ddl-auto: validate
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      # every in-sync replica must have the event before Kafka confirms it
+      acks: all
 
 server:
   port: ${PORT:8080}
@@ -20,3 +25,8 @@ app:
     # base64 HMAC-SHA256 key, at least 32 bytes; no default, so the app never starts with a known key
     secret: ${JWT_SECRET}
     duracion: PT1H
+  kafka:
+    topic-pedidos: pedidos.eventos
+  outbox:
+    # how often the relay looks for pending events
+    intervalo: PT1S

@@ -1,7 +1,9 @@
 package com.manuelceron.pedidos.application.service;
 
 import com.manuelceron.pedidos.application.PedidoNoEncontradoException;
+import com.manuelceron.pedidos.application.port.out.EventosPedidoPort;
 import com.manuelceron.pedidos.application.port.out.PedidoRepositoryPort;
+import com.manuelceron.pedidos.domain.event.EventoPedido;
 import com.manuelceron.pedidos.domain.exception.TransicionEstadoInvalidaException;
 import com.manuelceron.pedidos.domain.model.Actor;
 import com.manuelceron.pedidos.domain.model.EstadoPedido;
@@ -28,6 +30,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
@@ -39,6 +42,8 @@ class PedidoServiceTest {
 
     @Mock
     PedidoRepositoryPort pedidos;
+    @Mock
+    EventosPedidoPort eventos;
 
     PedidoService service;
     Pedido pedido;
@@ -46,13 +51,13 @@ class PedidoServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new PedidoService(pedidos, Clock.fixed(AHORA, ZoneOffset.UTC));
+        service = new PedidoService(pedidos, eventos, Clock.fixed(AHORA, ZoneOffset.UTC));
         pedido = Pedido.crear(UUID.randomUUID(), UUID.randomUUID(), ITEMS, AHORA);
         restaurante = new Actor(pedido.restauranteId(), Rol.RESTAURANTE);
     }
 
     @Test
-    void crearGuardaUnPedidoCreadoConLaHoraDelReloj() {
+    void crearGuardaElPedidoYRegistraElEventoPedidoCreado() {
         when(pedidos.guardar(any())).thenAnswer(inv -> inv.getArgument(0));
         UUID cliente = UUID.randomUUID();
 
@@ -63,6 +68,11 @@ class PedidoServiceTest {
         assertThat(guardado.getValue().clienteId()).isEqualTo(cliente);
         assertThat(guardado.getValue().estado()).isEqualTo(EstadoPedido.CREADO);
         assertThat(guardado.getValue().creadoEn()).isEqualTo(AHORA);
+
+        ArgumentCaptor<EventoPedido> evento = ArgumentCaptor.forClass(EventoPedido.class);
+        verify(eventos).registrar(evento.capture());
+        assertThat(evento.getValue().tipo()).isEqualTo(EventoPedido.PEDIDO_CREADO);
+        assertThat(evento.getValue().pedidoId()).isEqualTo(guardado.getValue().id());
     }
 
     @Test
@@ -74,6 +84,10 @@ class PedidoServiceTest {
 
         assertThat(resultado.estado()).isEqualTo(EstadoPedido.CONFIRMADO);
         verify(pedidos).guardar(pedido);
+        ArgumentCaptor<EventoPedido> evento = ArgumentCaptor.forClass(EventoPedido.class);
+        verify(eventos).registrar(evento.capture());
+        assertThat(evento.getValue().tipo()).isEqualTo(EventoPedido.ESTADO_CAMBIADO);
+        assertThat(evento.getValue().estado()).isEqualTo(EstadoPedido.CONFIRMADO);
     }
 
     @Test
@@ -83,6 +97,7 @@ class PedidoServiceTest {
         assertThatThrownBy(() -> service.cambiarEstado(pedido.id(), EstadoPedido.ENTREGADO, restaurante))
                 .isInstanceOf(TransicionEstadoInvalidaException.class);
         verify(pedidos, never()).guardar(any());
+        verifyNoInteractions(eventos);
     }
 
     @Test
