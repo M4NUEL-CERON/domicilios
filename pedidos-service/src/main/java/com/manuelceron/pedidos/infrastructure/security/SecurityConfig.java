@@ -49,6 +49,8 @@ class SecurityConfig {
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.POST, "/auth/registro", "/auth/login").permitAll()
+                        // coarse rule by URL here; who may move which order to which state is decided in the domain
+                        .requestMatchers(HttpMethod.POST, "/pedidos").hasRole("CLIENTE")
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(o -> o
                         .jwt(jwt -> jwt.jwtAuthenticationConverter(rolesDesdeElClaimRol()))

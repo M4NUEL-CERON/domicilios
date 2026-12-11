@@ -14,5 +14,8 @@ interface PedidoJpaRepository extends JpaRepository<PedidoJpaEntity, UUID> {
     List<PedidoJpaEntity> findByClienteIdOrderByCreadoEnDesc(UUID clienteId);
 
     @EntityGraph(attributePaths = "items")
+    List<PedidoJpaEntity> findByRestauranteIdOrderByCreadoEnDesc(UUID restauranteId);
+
+    @EntityGraph(attributePaths = "items")
     Optional<PedidoJpaEntity> findWithItemsById(UUID id);
 }

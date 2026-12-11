@@ -14,4 +14,7 @@ public interface PedidoRepositoryPort {
 
     /** Newest first, items included. */
     List<Pedido> buscarPorCliente(UUID clienteId);
+
+    /** Newest first, items included. */
+    List<Pedido> buscarPorRestaurante(UUID restauranteId);
 }

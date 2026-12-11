@@ -41,6 +41,11 @@ class PedidoPersistenceAdapter implements PedidoRepositoryPort {
         return jpa.findByClienteIdOrderByCreadoEnDesc(clienteId).stream().map(PedidoPersistenceAdapter::aDominio).toList();
     }
 
+    @Override
+    public List<Pedido> buscarPorRestaurante(UUID restauranteId) {
+        return jpa.findByRestauranteIdOrderByCreadoEnDesc(restauranteId).stream().map(PedidoPersistenceAdapter::aDominio).toList();
+    }
+
     private static PedidoJpaEntity nuevaEntidad(Pedido p) {
         List<ItemPedidoEmbeddable> items = p.items().stream()
                 .map(i -> new ItemPedidoEmbeddable(i.plato(), i.cantidad(), i.precioUnitario()))

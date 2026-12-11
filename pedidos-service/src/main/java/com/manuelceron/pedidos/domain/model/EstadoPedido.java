@@ -12,4 +12,13 @@ public enum EstadoPedido {
             case ENTREGADO, CANCELADO -> false;
         };
     }
+
+    /** Who may move an order INTO this state: the restaurant runs the order, either side can cancel it. */
+    public boolean loPuedeDecidir(Rol rol) {
+        return switch (this) {
+            case CREADO -> false;
+            case CONFIRMADO, EN_CAMINO, ENTREGADO -> rol == Rol.RESTAURANTE;
+            case CANCELADO -> true;
+        };
+    }
 }

@@ -1,9 +1,11 @@
 package com.manuelceron.pedidos.domain.model;
 
+import com.manuelceron.pedidos.domain.exception.AccionNoPermitidaException;
 import com.manuelceron.pedidos.domain.exception.TransicionEstadoInvalidaException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -21,6 +23,10 @@ class PedidoTest {
         return Pedido.reconstruir(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
                 List.of(new ItemPedido("Bandeja paisa", 1, new BigDecimal("32000"))), estado, AHORA);
     }
+
+    private static Actor clienteDe(Pedido p) { return new Actor(p.clienteId(), Rol.CLIENTE); }
+
+    private static Actor restauranteDe(Pedido p) { return new Actor(p.restauranteId(), Rol.RESTAURANTE); }
 
     @Test
     void unPedidoNuevoEmpiezaCreadoYSumaSusItems() {
@@ -47,26 +53,57 @@ class PedidoTest {
     }
 
     @ParameterizedTest
-    @CsvSource({
-            "CREADO, CONFIRMADO", "CREADO, CANCELADO",
-            "CONFIRMADO, EN_CAMINO", "CONFIRMADO, CANCELADO",
-            "EN_CAMINO, ENTREGADO"})
-    void transicionesPermitidas(EstadoPedido desde, EstadoPedido hacia) {
+    @CsvSource({"CREADO, CONFIRMADO", "CONFIRMADO, EN_CAMINO", "EN_CAMINO, ENTREGADO", "CREADO, CANCELADO", "CONFIRMADO, CANCELADO"})
+    void elRestauranteLlevaElPedidoPorSusEstados(EstadoPedido desde, EstadoPedido hacia) {
         Pedido pedido = pedidoEn(desde);
-        pedido.cambiarEstado(hacia);
+        pedido.cambiarEstado(hacia, restauranteDe(pedido));
         assertThat(pedido.estado()).isEqualTo(hacia);
     }
 
     @ParameterizedTest
-    @CsvSource({
-            "CREADO, EN_CAMINO", "CREADO, ENTREGADO", "CREADO, CREADO",
-            "CONFIRMADO, ENTREGADO",
-            "EN_CAMINO, CANCELADO",
-            "ENTREGADO, CANCELADO", "CANCELADO, CONFIRMADO"})
+    @CsvSource({"CREADO, CANCELADO", "CONFIRMADO, CANCELADO"})
+    void elClientePuedeCancelarAntesDeQueSalga(EstadoPedido desde, EstadoPedido hacia) {
+        Pedido pedido = pedidoEn(desde);
+        pedido.cambiarEstado(hacia, clienteDe(pedido));
+        assertThat(pedido.estado()).isEqualTo(hacia);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"CREADO, EN_CAMINO", "CREADO, ENTREGADO", "CONFIRMADO, ENTREGADO",
+            "EN_CAMINO, CANCELADO", "ENTREGADO, CANCELADO", "CANCELADO, CONFIRMADO"})
     void transicionesProhibidasLanzanErrorYNoCambianElEstado(EstadoPedido desde, EstadoPedido hacia) {
         Pedido pedido = pedidoEn(desde);
-        assertThatThrownBy(() -> pedido.cambiarEstado(hacia)).isInstanceOf(TransicionEstadoInvalidaException.class);
+        assertThatThrownBy(() -> pedido.cambiarEstado(hacia, restauranteDe(pedido)))
+                .isInstanceOf(TransicionEstadoInvalidaException.class);
         assertThat(pedido.estado()).isEqualTo(desde);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = EstadoPedido.class, names = {"CONFIRMADO", "EN_CAMINO", "ENTREGADO"})
+    void elClienteNoPuedeHacerLoQueLeTocaAlRestaurante(EstadoPedido hacia) {
+        Pedido pedido = pedidoEn(EstadoPedido.CREADO);
+        assertThatThrownBy(() -> pedido.cambiarEstado(hacia, clienteDe(pedido))).isInstanceOf(AccionNoPermitidaException.class);
+        assertThat(pedido.estado()).isEqualTo(EstadoPedido.CREADO);
+    }
+
+    @Test
+    void nadieAjenoAlPedidoPuedeCambiarlo() {
+        Pedido pedido = pedidoEn(EstadoPedido.CREADO);
+        Actor otroRestaurante = new Actor(UUID.randomUUID(), Rol.RESTAURANTE);
+        Actor otroCliente = new Actor(UUID.randomUUID(), Rol.CLIENTE);
+
+        assertThat(pedido.participa(otroRestaurante)).isFalse();
+        assertThatThrownBy(() -> pedido.cambiarEstado(EstadoPedido.CONFIRMADO, otroRestaurante))
+                .isInstanceOf(AccionNoPermitidaException.class);
+        assertThatThrownBy(() -> pedido.cambiarEstado(EstadoPedido.CANCELADO, otroCliente))
+                .isInstanceOf(AccionNoPermitidaException.class);
+    }
+
+    @Test
+    void nadiePuedeDevolverUnPedidoACreado() {
+        Pedido pedido = pedidoEn(EstadoPedido.CONFIRMADO);
+        assertThatThrownBy(() -> pedido.cambiarEstado(EstadoPedido.CREADO, restauranteDe(pedido)))
+                .isInstanceOf(AccionNoPermitidaException.class);
     }
 
     @Test

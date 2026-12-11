@@ -1,5 +1,6 @@
 package com.manuelceron.pedidos.domain.model;
 
+import com.manuelceron.pedidos.domain.exception.AccionNoPermitidaException;
 import com.manuelceron.pedidos.domain.exception.TransicionEstadoInvalidaException;
 
 import java.math.BigDecimal;
@@ -40,7 +41,17 @@ public class Pedido {
         return new Pedido(id, clienteId, restauranteId, items, estado, creadoEn);
     }
 
-    public void cambiarEstado(EstadoPedido destino) {
+    /** True if the actor is this order's client or its restaurant. */
+    public boolean participa(Actor actor) {
+        return switch (actor.rol()) {
+            case CLIENTE -> clienteId.equals(actor.id());
+            case RESTAURANTE -> restauranteId.equals(actor.id());
+        };
+    }
+
+    /** First who may do it (403), then whether the state machine allows it (409). */
+    public void cambiarEstado(EstadoPedido destino, Actor actor) {
+        if (!participa(actor) || !destino.loPuedeDecidir(actor.rol())) throw new AccionNoPermitidaException(actor.rol(), destino);
         if (!estado.puedePasarA(destino)) throw new TransicionEstadoInvalidaException(estado, destino);
         estado = destino;
     }

@@ -5,6 +5,7 @@ import com.manuelceron.pedidos.application.port.in.CambiarEstadoPedidoUseCase;
 import com.manuelceron.pedidos.application.port.in.ConsultarPedidosUseCase;
 import com.manuelceron.pedidos.application.port.in.CrearPedidoUseCase;
 import com.manuelceron.pedidos.application.port.out.PedidoRepositoryPort;
+import com.manuelceron.pedidos.domain.model.Actor;
 import com.manuelceron.pedidos.domain.model.EstadoPedido;
 import com.manuelceron.pedidos.domain.model.ItemPedido;
 import com.manuelceron.pedidos.domain.model.Pedido;
@@ -30,6 +31,7 @@ public class PedidoService implements CrearPedidoUseCase, CambiarEstadoPedidoUse
         this.clock = clock;
     }
 
+    // shortcut: restauranteId is not checked against existing restaurants; the dish catalog (week 4) will do it
     @Override
     @Transactional
     public Pedido crear(UUID clienteId, UUID restauranteId, List<ItemPedido> items) {
@@ -39,21 +41,27 @@ public class PedidoService implements CrearPedidoUseCase, CambiarEstadoPedidoUse
     // load + change + save in ONE transaction: the JPA @Version check turns a concurrent change into a conflict
     @Override
     @Transactional
-    public Pedido cambiarEstado(UUID pedidoId, EstadoPedido destino) {
-        Pedido pedido = buscarPorId(pedidoId);
-        pedido.cambiarEstado(destino);
+    public Pedido cambiarEstado(UUID pedidoId, EstadoPedido destino, Actor actor) {
+        Pedido pedido = buscarPorId(pedidoId, actor);
+        pedido.cambiarEstado(destino, actor);
         return pedidos.guardar(pedido);
     }
 
     @Override
     @Transactional(readOnly = true)
-    public Pedido buscarPorId(UUID pedidoId) {
-        return pedidos.buscarPorId(pedidoId).orElseThrow(() -> new PedidoNoEncontradoException(pedidoId));
+    public Pedido buscarPorId(UUID pedidoId, Actor actor) {
+        // 404 rather than 403 for strangers, so ids of other people's orders cannot be probed
+        return pedidos.buscarPorId(pedidoId)
+                .filter(pedido -> pedido.participa(actor))
+                .orElseThrow(() -> new PedidoNoEncontradoException(pedidoId));
     }
 
     @Override
     @Transactional(readOnly = true)
-    public List<Pedido> listarPorCliente(UUID clienteId) {
-        return pedidos.buscarPorCliente(clienteId);
+    public List<Pedido> listar(Actor actor) {
+        return switch (actor.rol()) {
+            case CLIENTE -> pedidos.buscarPorCliente(actor.id());
+            case RESTAURANTE -> pedidos.buscarPorRestaurante(actor.id());
+        };
     }
 }

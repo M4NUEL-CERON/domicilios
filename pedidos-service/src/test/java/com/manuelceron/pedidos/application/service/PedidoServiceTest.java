@@ -3,9 +3,11 @@ package com.manuelceron.pedidos.application.service;
 import com.manuelceron.pedidos.application.PedidoNoEncontradoException;
 import com.manuelceron.pedidos.application.port.out.PedidoRepositoryPort;
 import com.manuelceron.pedidos.domain.exception.TransicionEstadoInvalidaException;
+import com.manuelceron.pedidos.domain.model.Actor;
 import com.manuelceron.pedidos.domain.model.EstadoPedido;
 import com.manuelceron.pedidos.domain.model.ItemPedido;
 import com.manuelceron.pedidos.domain.model.Pedido;
+import com.manuelceron.pedidos.domain.model.Rol;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -26,6 +28,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -38,10 +41,14 @@ class PedidoServiceTest {
     PedidoRepositoryPort pedidos;
 
     PedidoService service;
+    Pedido pedido;
+    Actor restaurante;
 
     @BeforeEach
     void setUp() {
         service = new PedidoService(pedidos, Clock.fixed(AHORA, ZoneOffset.UTC));
+        pedido = Pedido.crear(UUID.randomUUID(), UUID.randomUUID(), ITEMS, AHORA);
+        restaurante = new Actor(pedido.restauranteId(), Rol.RESTAURANTE);
     }
 
     @Test
@@ -60,11 +67,10 @@ class PedidoServiceTest {
 
     @Test
     void cambiarEstadoValidoGuardaElNuevoEstado() {
-        Pedido pedido = Pedido.crear(UUID.randomUUID(), UUID.randomUUID(), ITEMS, AHORA);
         when(pedidos.buscarPorId(pedido.id())).thenReturn(Optional.of(pedido));
         when(pedidos.guardar(pedido)).thenReturn(pedido);
 
-        Pedido resultado = service.cambiarEstado(pedido.id(), EstadoPedido.CONFIRMADO);
+        Pedido resultado = service.cambiarEstado(pedido.id(), EstadoPedido.CONFIRMADO, restaurante);
 
         assertThat(resultado.estado()).isEqualTo(EstadoPedido.CONFIRMADO);
         verify(pedidos).guardar(pedido);
@@ -72,10 +78,9 @@ class PedidoServiceTest {
 
     @Test
     void cambiarEstadoInvalidoNoGuardaNada() {
-        Pedido pedido = Pedido.crear(UUID.randomUUID(), UUID.randomUUID(), ITEMS, AHORA);
         when(pedidos.buscarPorId(pedido.id())).thenReturn(Optional.of(pedido));
 
-        assertThatThrownBy(() -> service.cambiarEstado(pedido.id(), EstadoPedido.ENTREGADO))
+        assertThatThrownBy(() -> service.cambiarEstado(pedido.id(), EstadoPedido.ENTREGADO, restaurante))
                 .isInstanceOf(TransicionEstadoInvalidaException.class);
         verify(pedidos, never()).guardar(any());
     }
@@ -85,8 +90,26 @@ class PedidoServiceTest {
         UUID id = UUID.randomUUID();
         when(pedidos.buscarPorId(id)).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> service.cambiarEstado(id, EstadoPedido.CONFIRMADO))
+        assertThatThrownBy(() -> service.cambiarEstado(id, EstadoPedido.CONFIRMADO, restaurante))
                 .isInstanceOf(PedidoNoEncontradoException.class);
         verify(pedidos, never()).guardar(any());
+    }
+
+    @Test
+    void unPedidoAjenoSeRespondeComoSiNoExistiera() {
+        when(pedidos.buscarPorId(pedido.id())).thenReturn(Optional.of(pedido));
+        Actor otroCliente = new Actor(UUID.randomUUID(), Rol.CLIENTE);
+
+        assertThatThrownBy(() -> service.buscarPorId(pedido.id(), otroCliente))
+                .isInstanceOf(PedidoNoEncontradoException.class);
+    }
+
+    @Test
+    void unRestauranteVeLosPedidosQueRecibio() {
+        when(pedidos.buscarPorRestaurante(restaurante.id())).thenReturn(List.of(pedido));
+
+        assertThat(service.listar(restaurante)).containsExactly(pedido);
+        verify(pedidos).buscarPorRestaurante(restaurante.id());
+        verifyNoMoreInteractions(pedidos);
     }
 }

@@ -1,6 +1,7 @@
 package com.manuelceron.pedidos.infrastructure.adapter.in.rest;
 
 import com.manuelceron.pedidos.application.PedidoNoEncontradoException;
+import com.manuelceron.pedidos.domain.exception.AccionNoPermitidaException;
 import com.manuelceron.pedidos.domain.exception.TransicionEstadoInvalidaException;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.HttpHeaders;
@@ -38,6 +39,11 @@ class RestExceptionHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler(PedidoNoEncontradoException.class)
     ProblemDetail noEncontrado(PedidoNoEncontradoException e) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, e.getMessage());
+    }
+
+    @ExceptionHandler(AccionNoPermitidaException.class)
+    ProblemDetail accionNoPermitida(AccionNoPermitidaException e) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.FORBIDDEN, e.getMessage());
     }
 
     @ExceptionHandler(TransicionEstadoInvalidaException.class)

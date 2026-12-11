@@ -23,9 +23,8 @@ final class PedidoDtos {
     private PedidoDtos() {
     }
 
-    // shortcut: clienteId and prices come from the client; the JWT user (week 2) and the dish catalog (week 4) replace them
-    record CrearPedidoRequest(@NotNull UUID clienteId,
-                              @NotNull UUID restauranteId,
+    // no clienteId: the client is whoever the token says. shortcut: prices come from the client until the dish catalog (week 4)
+    record CrearPedidoRequest(@NotNull UUID restauranteId,
                               @NotEmpty List<@Valid @NotNull ItemDto> items) {
     }
 

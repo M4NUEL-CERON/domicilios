@@ -5,15 +5,19 @@ import com.manuelceron.pedidos.application.port.in.CambiarEstadoPedidoUseCase;
 import com.manuelceron.pedidos.application.port.in.ConsultarPedidosUseCase;
 import com.manuelceron.pedidos.application.port.in.CrearPedidoUseCase;
 import com.manuelceron.pedidos.domain.exception.TransicionEstadoInvalidaException;
+import com.manuelceron.pedidos.domain.model.Actor;
 import com.manuelceron.pedidos.domain.model.EstadoPedido;
 import com.manuelceron.pedidos.domain.model.ItemPedido;
 import com.manuelceron.pedidos.domain.model.Pedido;
+import com.manuelceron.pedidos.domain.model.Rol;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.MediaType;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
@@ -23,6 +27,8 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -33,7 +39,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-/** Web layer only: the use cases are mocks, no Spring context and no database. */
+/** Web layer only: the use cases are mocks, no Spring context, no security filters and no database. */
 @ExtendWith(MockitoExtension.class)
 class PedidoControllerTest {
 
@@ -43,6 +49,13 @@ class PedidoControllerTest {
 
     MockMvc mvc;
 
+    /** What the security filter leaves after validating a token: here built by hand. */
+    private static JwtAuthenticationToken token(Actor actor) {
+        Jwt jwt = Jwt.withTokenValue("t").header("alg", "HS256")
+                .subject(actor.id().toString()).claim("rol", actor.rol().name()).build();
+        return new JwtAuthenticationToken(jwt);
+    }
+
     @BeforeEach
     void setUp() {
         mvc = MockMvcBuilders.standaloneSetup(new PedidoController(crearPedido, cambiarEstado, consultarPedidos))
@@ -51,15 +64,16 @@ class PedidoControllerTest {
     }
 
     @Test
-    void crearDevuelve201ConLocationYElPedido() throws Exception {
-        Pedido pedido = Pedido.crear(UUID.randomUUID(), UUID.randomUUID(),
+    void crearUsaElClienteDelTokenYDevuelve201ConLocation() throws Exception {
+        Actor cliente = new Actor(UUID.randomUUID(), Rol.CLIENTE);
+        Pedido pedido = Pedido.crear(cliente.id(), UUID.randomUUID(),
                 List.of(new ItemPedido("Arepa de choclo", 2, new BigDecimal("9000"))), Instant.parse("2026-12-11T15:00:00Z"));
-        when(crearPedido.crear(any(), any(), any())).thenReturn(pedido);
+        when(crearPedido.crear(eq(cliente.id()), eq(pedido.restauranteId()), any())).thenReturn(pedido);
 
-        mvc.perform(post("/pedidos").contentType(MediaType.APPLICATION_JSON).content("""
-                        {"clienteId":"%s","restauranteId":"%s",
+        mvc.perform(post("/pedidos").principal(token(cliente)).contentType(MediaType.APPLICATION_JSON).content("""
+                        {"restauranteId":"%s",
                          "items":[{"plato":"Arepa de choclo","cantidad":2,"precioUnitario":9000}]}
-                        """.formatted(pedido.clienteId(), pedido.restauranteId())))
+                        """.formatted(pedido.restauranteId())))
                 .andExpect(status().isCreated())
                 .andExpect(header().string("Location", "/pedidos/" + pedido.id()))
                 .andExpect(jsonPath("$.estado").value("CREADO"))
@@ -68,9 +82,10 @@ class PedidoControllerTest {
 
     @Test
     void entradaInvalidaDevuelve400ComoProblemDetail() throws Exception {
-        mvc.perform(post("/pedidos").contentType(MediaType.APPLICATION_JSON).content("""
-                        {"clienteId":"%s","items":[{"plato":"","cantidad":0,"precioUnitario":-5}]}
-                        """.formatted(UUID.randomUUID())))
+        mvc.perform(post("/pedidos").principal(token(new Actor(UUID.randomUUID(), Rol.CLIENTE)))
+                        .contentType(MediaType.APPLICATION_JSON).content("""
+                        {"items":[{"plato":"","cantidad":0,"precioUnitario":-5}]}
+                        """))
                 .andExpect(status().isBadRequest())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
                 .andExpect(jsonPath("$.status").value(400))
@@ -82,10 +97,11 @@ class PedidoControllerTest {
     @Test
     void transicionInvalidaDevuelve409() throws Exception {
         UUID id = UUID.randomUUID();
-        when(cambiarEstado.cambiarEstado(id, EstadoPedido.ENTREGADO))
+        Actor restaurante = new Actor(UUID.randomUUID(), Rol.RESTAURANTE);
+        when(cambiarEstado.cambiarEstado(id, EstadoPedido.ENTREGADO, restaurante))
                 .thenThrow(new TransicionEstadoInvalidaException(EstadoPedido.CREADO, EstadoPedido.ENTREGADO));
 
-        mvc.perform(patch("/pedidos/{id}/estado", id).contentType(MediaType.APPLICATION_JSON).content("{\"estado\":\"ENTREGADO\"}"))
+        mvc.perform(patch("/pedidos/{id}/estado", id).principal(token(restaurante)).contentType(MediaType.APPLICATION_JSON).content("{\"estado\":\"ENTREGADO\"}"))
                 .andExpect(status().isConflict())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
                 .andExpect(jsonPath("$.detail").value("Un pedido CREADO no puede pasar a ENTREGADO"));
@@ -94,10 +110,20 @@ class PedidoControllerTest {
     @Test
     void pedidoInexistenteDevuelve404() throws Exception {
         UUID id = UUID.randomUUID();
-        when(consultarPedidos.buscarPorId(id)).thenThrow(new PedidoNoEncontradoException(id));
+        Actor cliente = new Actor(UUID.randomUUID(), Rol.CLIENTE);
+        when(consultarPedidos.buscarPorId(id, cliente)).thenThrow(new PedidoNoEncontradoException(id));
 
-        mvc.perform(get("/pedidos/{id}", id))
+        mvc.perform(get("/pedidos/{id}", id).principal(token(cliente)))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.status").value(404));
+    }
+
+    @Test
+    void listarDevuelveLosPedidosDelActorDelToken() throws Exception {
+        Actor restaurante = new Actor(UUID.randomUUID(), Rol.RESTAURANTE);
+        when(consultarPedidos.listar(restaurante)).thenReturn(List.of());
+
+        mvc.perform(get("/pedidos").principal(token(restaurante))).andExpect(status().isOk());
+        verify(consultarPedidos).listar(restaurante);
     }
 }
