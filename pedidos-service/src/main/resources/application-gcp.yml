@@ -1,0 +1,19 @@
+# Profile "gcp" (Cloud Run). Everything not here comes from application.yml.
+spring:
+  autoconfigure:
+    # no Kafka on GCP: events go to Pub/Sub
+    exclude: org.springframework.boot.kafka.autoconfigure.KafkaAutoConfiguration
+  datasource:
+    # Cloud SQL through the Java connector: the connection is authorized by the service's IAM identity
+    url: jdbc:postgresql:///pedidos?cloudSqlInstance=${CLOUD_SQL_INSTANCE}&socketFactory=com.google.cloud.sql.postgres.SocketFactory
+    hikari:
+      # the smallest Cloud SQL instance allows few connections; one instance of the service needs few
+      maximum-pool-size: 5
+
+app:
+  catalogo:
+    # no Memorystore (the cheapest setup): menus are read straight from PostgreSQL
+    cache: false
+  pubsub:
+    proyecto: ${GCP_PROJECT_ID}
+    topic: pedidos-eventos

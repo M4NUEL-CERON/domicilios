@@ -34,13 +34,15 @@ class CatalogoAdapter implements CatalogoPort {
     private final StringRedisTemplate redis;
     private final JsonMapper json;
     private final Duration ttl;
+    private final boolean conCache;
 
     CatalogoAdapter(ProductoJpaRepository jpa, StringRedisTemplate redis, JsonMapper json,
-                    @Value("${app.catalogo.ttl}") Duration ttl) {
+                    @Value("${app.catalogo.ttl}") Duration ttl, @Value("${app.catalogo.cache:true}") boolean conCache) {
         this.jpa = jpa;
         this.redis = redis;
         this.json = json;
         this.ttl = ttl;
+        this.conCache = conCache;
     }
 
     // "v1": if the cached JSON ever changes shape, a new prefix makes old entries simply unused until they expire
@@ -50,6 +52,7 @@ class CatalogoAdapter implements CatalogoPort {
 
     @Override
     public List<Producto> productosDe(UUID restauranteId) {
+        if (!conCache) return desdeLaBaseDeDatos(restauranteId);
         String clave = clave(restauranteId);
         try {
             String cacheado = redis.opsForValue().get(clave);
@@ -57,8 +60,7 @@ class CatalogoAdapter implements CatalogoPort {
         } catch (DataAccessException | JacksonException e) {
             log.warn("Caché de catálogo no disponible al leer {}; se usa la base de datos", clave, e);
         }
-        List<Producto> productos = jpa.findByRestauranteIdOrderByNombre(restauranteId).stream()
-                .map(CatalogoAdapter::aDominio).toList();
+        List<Producto> productos = desdeLaBaseDeDatos(restauranteId);
         try {
             // the TTL bounds how long a stale copy can live if an invalidation is ever lost
             redis.opsForValue().set(clave, json.writeValueAsString(productos), ttl);
@@ -66,6 +68,10 @@ class CatalogoAdapter implements CatalogoPort {
             log.warn("No se pudo guardar {} en la caché", clave, e);
         }
         return productos;
+    }
+
+    private List<Producto> desdeLaBaseDeDatos(UUID restauranteId) {
+        return jpa.findByRestauranteIdOrderByNombre(restauranteId).stream().map(CatalogoAdapter::aDominio).toList();
     }
 
     @Override
@@ -81,7 +87,7 @@ class CatalogoAdapter implements CatalogoPort {
         entity.precio = producto.precio();
         entity.disponible = producto.disponible();
         Producto guardado = aDominio(jpa.save(entity));
-        invalidarAlConfirmar(producto.restauranteId());
+        if (conCache) invalidarAlConfirmar(producto.restauranteId());
         return guardado;
     }
 

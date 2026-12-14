@@ -44,7 +44,7 @@ class CatalogoAdapterTest {
         when(valores.get(anyString())).thenThrow(new RedisConnectionFailureException("Redis caído"));
         doThrow(new RedisConnectionFailureException("Redis caído")).when(valores).set(anyString(), anyString(), any(Duration.class));
 
-        CatalogoAdapter adapter = new CatalogoAdapter(jpa, redis, JsonMapper.builder().build(), Duration.ofMinutes(10));
+        CatalogoAdapter adapter = new CatalogoAdapter(jpa, redis, JsonMapper.builder().build(), Duration.ofMinutes(10), true);
 
         assertThat(adapter.productosDe(restaurante)).extracting(Producto::nombre).containsExactly("Ajiaco");
     }

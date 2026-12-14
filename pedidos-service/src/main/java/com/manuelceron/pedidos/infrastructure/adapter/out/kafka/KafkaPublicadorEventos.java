@@ -3,11 +3,13 @@ package com.manuelceron.pedidos.infrastructure.adapter.out.kafka;
 import com.manuelceron.pedidos.infrastructure.adapter.out.outbox.PublicadorEventos;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 
 import java.util.concurrent.TimeUnit;
 
 @Component
+@Profile("!gcp") // locally and in docker compose; on GCP the Pub/Sub adapter takes its place
 class KafkaPublicadorEventos implements PublicadorEventos {
 
     private final KafkaTemplate<String, String> kafka;
