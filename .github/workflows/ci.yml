@@ -23,7 +23,7 @@ jobs:
           java-version: '25'
           cache: maven
       # unit + integration tests; Testcontainers uses the Docker that GitHub's Ubuntu runners already have
-      - run: mvn -B verify
+      - run: mvn -B -s ../.github/maven-settings.xml verify
 
   notificaciones-service:
     runs-on: ubuntu-latest

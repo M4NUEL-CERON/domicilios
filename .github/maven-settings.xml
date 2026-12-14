@@ -1,0 +1,12 @@
+<!-- CI only: Maven Central answers 429 (Too Many Requests) to GitHub's shared runner IPs,
+     so CI downloads from Google's mirror of Maven Central (same artifacts, same checksums). -->
+<settings>
+    <mirrors>
+        <mirror>
+            <id>google-maven-central</id>
+            <name>Google mirror of Maven Central</name>
+            <url>https://maven-central.storage-download.googleapis.com/maven2/</url>
+            <mirrorOf>central</mirrorOf>
+        </mirror>
+    </mirrors>
+</settings>
