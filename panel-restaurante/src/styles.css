@@ -1,0 +1,68 @@
+:root {
+  --acento: #d1662f;
+  --borde: #ddd;
+  font-family: system-ui, sans-serif;
+  color: #222;
+  background: #f6f4f1;
+}
+
+body {
+  margin: 0;
+}
+
+.cabecera {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.75rem 1.5rem;
+  background: var(--acento);
+  color: #fff;
+}
+
+.cabecera h1 {
+  font-size: 1.1rem;
+  margin: 0;
+}
+
+main {
+  max-width: 720px;
+  margin: 1.5rem auto;
+  padding: 0 1rem;
+}
+
+button {
+  font: inherit;
+  padding: 0.45rem 0.9rem;
+  border: 0;
+  border-radius: 6px;
+  background: #222;
+  color: #fff;
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.login {
+  display: grid;
+  gap: 0.4rem;
+  max-width: 320px;
+  margin: 3rem auto;
+}
+
+.login input {
+  font: inherit;
+  padding: 0.5rem;
+  border: 1px solid var(--borde);
+  border-radius: 6px;
+}
+
+.login button {
+  margin-top: 0.75rem;
+}
+
+.error {
+  color: #b3261e;
+}

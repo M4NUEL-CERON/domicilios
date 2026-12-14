@@ -1,0 +1,44 @@
+.barra {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.pedido {
+  border: 1px solid var(--borde);
+  border-left: 6px solid var(--acento);
+  border-radius: 8px;
+  padding: 0.75rem 1rem;
+  margin-bottom: 0.75rem;
+  background: #fff;
+}
+
+.pedido[data-estado='CONFIRMADO'] {
+  border-left-color: #2f7dd1;
+}
+.pedido[data-estado='EN_CAMINO'] {
+  border-left-color: #8a4fd1;
+}
+
+.estado {
+  margin: 0 0.5rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+ul {
+  margin: 0.5rem 0;
+  padding-left: 1.2rem;
+}
+
+.pie {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-weight: 600;
+}
+
+.vacio,
+.cerrados {
+  color: #666;
+}

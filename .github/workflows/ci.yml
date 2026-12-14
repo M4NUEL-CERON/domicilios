@@ -41,3 +41,20 @@ jobs:
       - run: npm run build
       # MongoDB in Testcontainers, as on a laptop
       - run: npm test
+
+  panel-restaurante:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: panel-restaurante
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+          cache: npm
+          cache-dependency-path: panel-restaurante/package-lock.json
+      - run: npm ci
+      # Vitest in jsdom: no browser needed
+      - run: npx ng test --watch=false
+      - run: npx ng build

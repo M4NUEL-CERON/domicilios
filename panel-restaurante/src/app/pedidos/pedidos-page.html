@@ -1,0 +1,41 @@
+<section>
+  <header class="barra">
+    <h2>Pedidos en curso</h2>
+    <button type="button" (click)="cargar()" [disabled]="cargando()">
+      {{ cargando() ? 'Cargando…' : 'Actualizar' }}
+    </button>
+  </header>
+
+  @if (error()) {
+    <p class="error" role="alert">{{ error() }}</p>
+  }
+
+  @for (pedido of activos(); track pedido.id) {
+    <article class="pedido" [attr.data-estado]="pedido.estado">
+      <div>
+        <strong>#{{ pedido.id.slice(0, 8) }}</strong>
+        <span class="estado">{{ pedido.estado }}</span>
+        <small>{{ pedido.creadoEn | date: 'short' }}</small>
+      </div>
+      <ul>
+        @for (item of pedido.items; track $index) {
+          <li>{{ item.cantidad }} × {{ item.plato }}</li>
+        }
+      </ul>
+      <div class="pie">
+        <span>{{ pedido.total | currency: 'COP' : 'symbol-narrow' : '1.0-0' }}</span>
+        <button type="button" (click)="avanzar(pedido)" [disabled]="moviendo() === pedido.id">
+          {{ siguiente[pedido.estado]?.accion }}
+        </button>
+      </div>
+    </article>
+  } @empty {
+    @if (!cargando()) {
+      <p class="vacio">No hay pedidos en curso.</p>
+    }
+  }
+
+  @if (cerrados().length) {
+    <p class="cerrados">{{ cerrados().length }} pedidos entregados o cancelados.</p>
+  }
+</section>

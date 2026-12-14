@@ -1,0 +1,4 @@
+{
+  "/auth": { "target": "http://localhost:8080", "secure": false },
+  "/pedidos": { "target": "http://localhost:8080", "secure": false }
+}
