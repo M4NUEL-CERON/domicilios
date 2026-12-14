@@ -2,13 +2,17 @@
 
 [![CI](https://github.com/M4NUEL-CERON/domicilios/actions/workflows/ci.yml/badge.svg)](https://github.com/M4NUEL-CERON/domicilios/actions/workflows/ci.yml)
 
-Food orders between clients and restaurants, built as two small services:
+Food orders between clients and restaurants: two small services and a restaurant panel.
 
 - **pedidos-service** (Java 25, Spring Boot 4): users, restaurant menus and orders. Hexagonal architecture,
   PostgreSQL + Flyway, JWT security, a Redis cache for menus, and order events published to Kafka through a
   transactional outbox.
 - **notificaciones-service** (TypeScript, NestJS 12): consumes the order events and keeps each user's
   notification history in MongoDB, idempotently.
+- **panel-restaurante** (Angular 22): the restaurant logs in, sees its orders and moves them along.
+
+It runs locally with Docker Compose (Kafka, Redis) and on Google Cloud (Cloud Run, Cloud SQL, Pub/Sub,
+Firebase Hosting); the switch between the two is a Spring profile.
 
 A portfolio project: small on purpose, with tests at every layer and the trade-offs written down.
 
@@ -16,7 +20,8 @@ A portfolio project: small on purpose, with tests at every layer and the trade-o
 
 ```mermaid
 flowchart LR
-    C([Client / restaurant]) -- "REST + JWT" --> P
+    C([Client]) -- "REST + JWT" --> P
+    UI([panel-restaurante<br/>Angular]) -- "REST + JWT" --> P
 
     subgraph P [pedidos-service]
         direction TB
@@ -62,7 +67,46 @@ pedidos-service/src/main/java/com/manuelceron/pedidos/
 └── infrastructure/  adapter/in/rest, adapter/out/{persistence,catalogo,outbox,kafka}, security, config
 ```
 
-## Run it
+## On Google Cloud
+
+```mermaid
+flowchart LR
+    B([Browser]) --> FH[Firebase Hosting<br/>Angular panel]
+    FH -- "/auth, /pedidos<br/>rewrite, same origin" --> CR[Cloud Run<br/>pedidos-service<br/>profile gcp, 0-1 instances]
+    CR -- "Java connector + IAM" --> SQL[(Cloud SQL<br/>PostgreSQL)]
+    CR -- "ordering key = order id" --> PS{{Pub/Sub<br/>pedidos-eventos}}
+    SM[Secret Manager<br/>DB password, JWT key] -. "env at startup" .-> CR
+    GH[GitHub Actions] -- "Workload Identity Federation<br/>no JSON key" --> CR
+    GH --> FH
+```
+
+The same image runs in both places. With `SPRING_PROFILES_ACTIVE=gcp`:
+
+- the outbox relay publishes through `PubSubPublicadorEventos` instead of `KafkaPublicadorEventos`. Both
+  implement the `PublicadorEventos` port, so the domain, the use cases and the outbox did not change;
+- the menu cache is off (no Memorystore, the most expensive piece), and menus are read from PostgreSQL;
+- the database is Cloud SQL through Google's Java connector, authorized by the service's own identity.
+
+notificaciones-service is not deployed on GCP: it would need a Pub/Sub consumer and a hosted MongoDB.
+A pull subscription (`pedidos-eventos-demo`) shows the events during a demo.
+
+Deploying, cheapest settings first (scripts in [`infra/gcp`](infra/gcp)):
+
+1. `00-proyecto-y-presupuesto.sh`: project, billing link and a **budget alert** (50/90/100 %), before
+   anything that costs money.
+2. `01-recursos.sh`: Cloud SQL `db-f1-micro` on HDD without backups, Pub/Sub, Artifact Registry keeping 2
+   images, secrets generated straight into Secret Manager, least-privilege service accounts, and a Workload
+   Identity pool that only trusts this repository's `main` branch.
+3. `firebase projects:addfirebase <project>`, then `02-variables-github.sh`. From then on every push to `main`
+   that passes the tests deploys the API to Cloud Run and the panel to Firebase Hosting.
+4. Between demos, `apagar.sh` stops the database (Cloud Run is already at zero). At the end, `borrar-todo.sh`
+   deletes the project, the budget and the GitHub variables.
+
+Rough monthly cost with the database on all the time: Cloud SQL ≈ 8–9 USD (instance + 10 GB HDD); Cloud Run,
+Pub/Sub, Secret Manager, Artifact Registry and Firebase Hosting stay within their free tiers for a demo.
+Approximate list prices; check the pricing calculator.
+
+## Run it locally
 
 Needs Docker.
 
@@ -97,6 +141,9 @@ curl -s -X PATCH $P/pedidos/<order id>/estado -H "Authorization: Bearer $TR" -H 
 curl -s localhost:3000/notificaciones -H "Authorization: Bearer $TC"
 ```
 
+The panel: `cd panel-restaurante && npm ci && npm start`, then http://localhost:4200 with the restaurant's
+account. `ng serve` proxies `/auth` and `/pedidos` to `localhost:8080`, so there is no CORS.
+
 ## API
 
 | Method | Path | Who | What |
@@ -119,16 +166,19 @@ the menu or is sold out.
 ## Tests
 
 ```bash
-cd pedidos-service && mvn verify                  # 49 tests; PostgreSQL, Kafka and Redis in Testcontainers
+cd pedidos-service && mvn verify                  # 51 tests; PostgreSQL, Kafka, Redis and the Pub/Sub emulator in Testcontainers
 cd notificaciones-service && npm ci && npm test   # 22 tests; MongoDB in Testcontainers
+cd panel-restaurante && npm ci && npx ng test --watch=false   # 8 tests; Vitest
 ```
 
-Both need Docker running. GitHub Actions runs both suites on every push.
+The first two need Docker running. GitHub Actions runs the three suites on every push.
 
 What they cover: the state machine and permissions (unit), use cases with mocked ports (Mockito), the web
 layer alone (MockMvc), the whole HTTP flow with real tokens, N+1 queries counted with Hibernate statistics,
 optimistic locking, the outbox reaching a real Kafka once and in order, the menu cache (miss, hit, TTL,
-invalidation, Redis down), and idempotent consumption with sequential and concurrent duplicates.
+invalidation, Redis down), Pub/Sub ordering and recovery after a failed publish, idempotent consumption with
+sequential and concurrent duplicates, and in the panel the HTTP service with its interceptor and the orders
+screen.
 
 ## Decisions and known limits
 
@@ -144,3 +194,5 @@ Shortcuts taken on purpose:
 - Published outbox rows are never deleted.
 - `POST /pedidos` has no idempotency key: a retried request creates a second order.
 - notificaciones-service answers 401 with NestJS's default JSON, not RFC 9457.
+- The panel keeps the token in `sessionStorage` (readable by scripts on the page) and does not update by
+  itself: the restaurant presses "Actualizar".
