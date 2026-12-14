@@ -1,16 +1,12 @@
 package com.manuelceron.pedidos.infrastructure.adapter.in.rest;
 
+import com.manuelceron.pedidos.application.port.in.CrearPedidoUseCase;
 import com.manuelceron.pedidos.domain.model.EstadoPedido;
-import com.manuelceron.pedidos.domain.model.ItemPedido;
 import com.manuelceron.pedidos.domain.model.Pedido;
 import jakarta.validation.Valid;
-import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.Min;
-import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
-import jakarta.validation.constraints.PositiveOrZero;
-import jakarta.validation.constraints.Size;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -23,30 +19,30 @@ final class PedidoDtos {
     private PedidoDtos() {
     }
 
-    // no clienteId: the client is whoever the token says. shortcut: prices come from the client until the dish catalog (week 4)
+    // no clienteId: the client is whoever the token says. No price either: it comes from the menu
     record CrearPedidoRequest(@NotNull UUID restauranteId,
-                              @NotEmpty List<@Valid @NotNull ItemDto> items) {
+                              @NotEmpty List<@Valid @NotNull LineaDto> items) {
     }
 
-    // limits match the columns (VARCHAR(120), NUMERIC(12,2)) so bad input is a 400, never a database error
-    record ItemDto(@NotBlank @Size(max = 120) String plato,
-                   @Min(1) int cantidad,
-                   @NotNull @PositiveOrZero @Digits(integer = 10, fraction = 2) BigDecimal precioUnitario) {
+    record LineaDto(@NotNull UUID productoId, @Min(1) int cantidad) {
 
-        ItemPedido aDominio() {
-            return new ItemPedido(plato, cantidad, precioUnitario);
+        CrearPedidoUseCase.Linea aCasoDeUso() {
+            return new CrearPedidoUseCase.Linea(productoId, cantidad);
         }
+    }
+
+    record ItemResponse(String plato, int cantidad, BigDecimal precioUnitario) {
     }
 
     record CambiarEstadoRequest(@NotNull EstadoPedido estado) {
     }
 
     record PedidoResponse(UUID id, UUID clienteId, UUID restauranteId, EstadoPedido estado,
-                          List<ItemDto> items, BigDecimal total, Instant creadoEn) {
+                          List<ItemResponse> items, BigDecimal total, Instant creadoEn) {
 
         static PedidoResponse desde(Pedido p) {
-            List<ItemDto> items = p.items().stream()
-                    .map(i -> new ItemDto(i.plato(), i.cantidad(), i.precioUnitario()))
+            List<ItemResponse> items = p.items().stream()
+                    .map(i -> new ItemResponse(i.plato(), i.cantidad(), i.precioUnitario()))
                     .toList();
             return new PedidoResponse(p.id(), p.clienteId(), p.restauranteId(), p.estado(), items, p.total(), p.creadoEn());
         }

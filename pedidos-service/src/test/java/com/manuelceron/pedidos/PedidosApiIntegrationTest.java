@@ -18,6 +18,7 @@ import static org.hamcrest.Matchers.not;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -88,14 +89,74 @@ class PedidosApiIntegrationTest extends PruebaDeIntegracion {
                 .andExpect(status().isUnauthorized());
     }
 
+    /** POST /productos as that restaurant; returns the new dish id. */
+    private String nuevoProducto(Usuario restaurante, String nombre, int precio) throws Exception {
+        String creado = enviar(post("/productos").header(HttpHeaders.AUTHORIZATION, restaurante.bearer()), """
+                {"nombre":"%s","precio":%d}""".formatted(nombre, precio))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        return JsonPath.read(creado, "$.id");
+    }
+
+    private static String pedidoDe(Usuario restaurante, String productoId, int cantidad) {
+        return """
+                {"restauranteId":"%s","items":[{"productoId":"%s","cantidad":%d}]}"""
+                .formatted(restaurante.id(), productoId, cantidad);
+    }
+
+    @Test
+    void elPrecioSaleDelMenuYCadaRestauranteSoloEditaElSuyo() throws Exception {
+        Usuario cliente = nuevoUsuario(Rol.CLIENTE);
+        Usuario restaurante = nuevoUsuario(Rol.RESTAURANTE);
+        Usuario otroRestaurante = nuevoUsuario(Rol.RESTAURANTE);
+        String bandeja = nuevoProducto(restaurante, "Bandeja paisa", 35000);
+        String otroPlato = nuevoProducto(otroRestaurante, "Lechona", 20000);
+
+        // a price sent by the client is ignored: the menu decides
+        String conPrecioFalso = """
+                {"restauranteId":"%s","items":[{"productoId":"%s","cantidad":1,"precioUnitario":1}]}"""
+                .formatted(restaurante.id(), bandeja);
+        String primero = enviar(post("/pedidos").header(HttpHeaders.AUTHORIZATION, cliente.bearer()), conPrecioFalso)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.items[0].plato").value("Bandeja paisa"))
+                .andExpect(jsonPath("$.total").value(35000.0))
+                .andReturn().getResponse().getContentAsString();
+
+        // a dish of another restaurant, or an unknown id, is not on this menu
+        enviar(post("/pedidos").header(HttpHeaders.AUTHORIZATION, cliente.bearer()), pedidoDe(restaurante, otroPlato, 1))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON));
+
+        String edicion = """
+                {"nombre":"Bandeja paisa","precio":38000,"disponible":true}""";
+        enviar(put("/productos/{id}", bandeja).header(HttpHeaders.AUTHORIZATION, otroRestaurante.bearer()), edicion)
+                .andExpect(status().isForbidden());
+        enviar(put("/productos/{id}", bandeja).header(HttpHeaders.AUTHORIZATION, cliente.bearer()), edicion)
+                .andExpect(status().isForbidden());
+        enviar(put("/productos/{id}", bandeja).header(HttpHeaders.AUTHORIZATION, restaurante.bearer()), edicion)
+                .andExpect(status().isOk());
+
+        // the new price reaches the next order at once (the cached menu was invalidated); the old order keeps its price
+        mvc.perform(get("/restaurantes/{id}/productos", restaurante.id()).header(HttpHeaders.AUTHORIZATION, cliente.bearer()))
+                .andExpect(jsonPath("$[0].precio").value(38000.0));
+        enviar(post("/pedidos").header(HttpHeaders.AUTHORIZATION, cliente.bearer()), pedidoDe(restaurante, bandeja, 1))
+                .andExpect(jsonPath("$.total").value(38000.0));
+        mvc.perform(get("/pedidos/{id}", (String) JsonPath.read(primero, "$.id")).header(HttpHeaders.AUTHORIZATION, cliente.bearer()))
+                .andExpect(jsonPath("$.total").value(35000.0));
+
+        // sold out: it can no longer be ordered
+        enviar(put("/productos/{id}", bandeja).header(HttpHeaders.AUTHORIZATION, restaurante.bearer()), """
+                {"nombre":"Bandeja paisa","precio":38000,"disponible":false}""").andExpect(status().isOk());
+        enviar(post("/pedidos").header(HttpHeaders.AUTHORIZATION, cliente.bearer()), pedidoDe(restaurante, bandeja, 1))
+                .andExpect(status().isUnprocessableContent());
+    }
+
     @Test
     void unPedidoDeInicioAFinConCadaRolEnSuLugar() throws Exception {
         Usuario cliente = nuevoUsuario(Rol.CLIENTE);
         Usuario restaurante = nuevoUsuario(Rol.RESTAURANTE);
         Usuario otroCliente = nuevoUsuario(Rol.CLIENTE);
-        String pedido = """
-                {"restauranteId":"%s","items":[{"plato":"Ajiaco","cantidad":2,"precioUnitario":28000}]}"""
-                .formatted(restaurante.id());
+        String pedido = pedidoDe(restaurante, nuevoProducto(restaurante, "Ajiaco", 28000), 2);
 
         // only clients order (rule by URL in SecurityConfig)
         enviar(post("/pedidos").header(HttpHeaders.AUTHORIZATION, restaurante.bearer()), pedido)

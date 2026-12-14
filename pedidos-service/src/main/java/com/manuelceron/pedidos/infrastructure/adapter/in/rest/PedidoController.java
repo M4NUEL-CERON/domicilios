@@ -3,12 +3,10 @@ package com.manuelceron.pedidos.infrastructure.adapter.in.rest;
 import com.manuelceron.pedidos.application.port.in.CambiarEstadoPedidoUseCase;
 import com.manuelceron.pedidos.application.port.in.ConsultarPedidosUseCase;
 import com.manuelceron.pedidos.application.port.in.CrearPedidoUseCase;
-import com.manuelceron.pedidos.domain.model.Actor;
 import com.manuelceron.pedidos.domain.model.Pedido;
-import com.manuelceron.pedidos.domain.model.Rol;
 import com.manuelceron.pedidos.infrastructure.adapter.in.rest.PedidoDtos.CambiarEstadoRequest;
 import com.manuelceron.pedidos.infrastructure.adapter.in.rest.PedidoDtos.CrearPedidoRequest;
-import com.manuelceron.pedidos.infrastructure.adapter.in.rest.PedidoDtos.ItemDto;
+import com.manuelceron.pedidos.infrastructure.adapter.in.rest.PedidoDtos.LineaDto;
 import com.manuelceron.pedidos.infrastructure.adapter.in.rest.PedidoDtos.PedidoResponse;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
@@ -43,29 +41,24 @@ class PedidoController {
 
     @PostMapping
     ResponseEntity<PedidoResponse> crear(@Valid @RequestBody CrearPedidoRequest req, JwtAuthenticationToken auth) {
-        Pedido pedido = crearPedido.crear(actor(auth).id(), req.restauranteId(),
-                req.items().stream().map(ItemDto::aDominio).toList());
+        Pedido pedido = crearPedido.crear(ActorDelToken.de(auth).id(), req.restauranteId(),
+                req.items().stream().map(LineaDto::aCasoDeUso).toList());
         return ResponseEntity.created(URI.create("/pedidos/" + pedido.id())).body(PedidoResponse.desde(pedido));
     }
 
     @GetMapping("/{id}")
     PedidoResponse buscar(@PathVariable UUID id, JwtAuthenticationToken auth) {
-        return PedidoResponse.desde(consultarPedidos.buscarPorId(id, actor(auth)));
+        return PedidoResponse.desde(consultarPedidos.buscarPorId(id, ActorDelToken.de(auth)));
     }
 
     @GetMapping
     List<PedidoResponse> listar(JwtAuthenticationToken auth) {
-        return consultarPedidos.listar(actor(auth)).stream().map(PedidoResponse::desde).toList();
+        return consultarPedidos.listar(ActorDelToken.de(auth)).stream().map(PedidoResponse::desde).toList();
     }
 
     @PatchMapping("/{id}/estado")
     PedidoResponse cambiarEstado(@PathVariable UUID id, @Valid @RequestBody CambiarEstadoRequest req,
                                  JwtAuthenticationToken auth) {
-        return PedidoResponse.desde(cambiarEstado.cambiarEstado(id, req.estado(), actor(auth)));
-    }
-
-    /** The token was signed by us at login: "sub" is the user id, "rol" its role. */
-    private static Actor actor(JwtAuthenticationToken auth) {
-        return new Actor(UUID.fromString(auth.getName()), Rol.valueOf(auth.getToken().getClaimAsString("rol")));
+        return PedidoResponse.desde(cambiarEstado.cambiarEstado(id, req.estado(), ActorDelToken.de(auth)));
     }
 }

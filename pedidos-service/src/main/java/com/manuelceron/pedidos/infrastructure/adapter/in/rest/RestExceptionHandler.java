@@ -1,7 +1,9 @@
 package com.manuelceron.pedidos.infrastructure.adapter.in.rest;
 
 import com.manuelceron.pedidos.application.PedidoNoEncontradoException;
+import com.manuelceron.pedidos.application.ProductoNoEncontradoException;
 import com.manuelceron.pedidos.domain.exception.AccionNoPermitidaException;
+import com.manuelceron.pedidos.domain.exception.ProductoNoDisponibleException;
 import com.manuelceron.pedidos.domain.exception.TransicionEstadoInvalidaException;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.HttpHeaders;
@@ -36,9 +38,15 @@ class RestExceptionHandler extends ResponseEntityExceptionHandler {
         return handleExceptionInternal(ex, problem, headers, status, request);
     }
 
-    @ExceptionHandler(PedidoNoEncontradoException.class)
-    ProblemDetail noEncontrado(PedidoNoEncontradoException e) {
+    @ExceptionHandler({PedidoNoEncontradoException.class, ProductoNoEncontradoException.class})
+    ProblemDetail noEncontrado(RuntimeException e) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, e.getMessage());
+    }
+
+    // the request is well formed but cannot be served as it is: 422, not 400
+    @ExceptionHandler(ProductoNoDisponibleException.class)
+    ProblemDetail productoNoDisponible(ProductoNoDisponibleException e) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_CONTENT, e.getMessage());
     }
 
     @ExceptionHandler(AccionNoPermitidaException.class)

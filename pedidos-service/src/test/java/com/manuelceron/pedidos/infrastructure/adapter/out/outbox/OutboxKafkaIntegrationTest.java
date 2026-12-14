@@ -4,10 +4,11 @@ import com.jayway.jsonpath.JsonPath;
 import com.manuelceron.pedidos.PruebaDeIntegracion;
 import com.manuelceron.pedidos.application.port.in.CambiarEstadoPedidoUseCase;
 import com.manuelceron.pedidos.application.port.in.CrearPedidoUseCase;
+import com.manuelceron.pedidos.application.port.in.GestionarCatalogoUseCase;
 import com.manuelceron.pedidos.domain.model.Actor;
 import com.manuelceron.pedidos.domain.model.EstadoPedido;
-import com.manuelceron.pedidos.domain.model.ItemPedido;
 import com.manuelceron.pedidos.domain.model.Pedido;
+import com.manuelceron.pedidos.domain.model.Producto;
 import com.manuelceron.pedidos.domain.model.Rol;
 import org.apache.kafka.clients.consumer.Consumer;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
@@ -33,6 +34,8 @@ class OutboxKafkaIntegrationTest extends PruebaDeIntegracion {
     CrearPedidoUseCase crearPedido;
     @Autowired
     CambiarEstadoPedidoUseCase cambiarEstado;
+    @Autowired
+    GestionarCatalogoUseCase catalogo;
     @Autowired
     OutboxRelay relay;
     @Autowired
@@ -68,8 +71,9 @@ class OutboxKafkaIntegrationTest extends PruebaDeIntegracion {
 
     @Test
     void cadaCambioDelPedidoLlegaAKafkaUnaSolaVezYEnOrden() {
-        Pedido pedido = crearPedido.crear(UUID.randomUUID(), UUID.randomUUID(),
-                List.of(new ItemPedido("Sancocho", 1, new BigDecimal("30000"))));
+        Producto sancocho = catalogo.crear(nuevoRestaurante(), "Sancocho", new BigDecimal("30000"));
+        Pedido pedido = crearPedido.crear(UUID.randomUUID(), sancocho.restauranteId(),
+                List.of(new CrearPedidoUseCase.Linea(sancocho.id(), 1)));
         cambiarEstado.cambiarEstado(pedido.id(), EstadoPedido.CONFIRMADO, new Actor(pedido.restauranteId(), Rol.RESTAURANTE));
 
         // saved together with the order, not yet published

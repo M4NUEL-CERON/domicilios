@@ -11,6 +11,13 @@ spring:
     hibernate:
       # Flyway owns the schema; Hibernate only checks that the entities match it
       ddl-auto: validate
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      # short timeouts: when Redis is down an order must fall back to the database quickly, not hang
+      connect-timeout: 500ms
+      timeout: 500ms
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
     producer:
@@ -27,6 +34,9 @@ app:
     duracion: PT1H
   kafka:
     topic-pedidos: pedidos.eventos
+  catalogo:
+    # safety net: a cached menu never lives longer than this, even if an invalidation is lost
+    ttl: PT10M
   outbox:
     # how often the relay looks for pending events
     intervalo: PT1S

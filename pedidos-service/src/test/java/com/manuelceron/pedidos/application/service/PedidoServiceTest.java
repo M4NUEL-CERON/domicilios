@@ -1,14 +1,18 @@
 package com.manuelceron.pedidos.application.service;
 
 import com.manuelceron.pedidos.application.PedidoNoEncontradoException;
+import com.manuelceron.pedidos.application.port.in.CrearPedidoUseCase;
+import com.manuelceron.pedidos.application.port.out.CatalogoPort;
 import com.manuelceron.pedidos.application.port.out.EventosPedidoPort;
 import com.manuelceron.pedidos.application.port.out.PedidoRepositoryPort;
 import com.manuelceron.pedidos.domain.event.EventoPedido;
+import com.manuelceron.pedidos.domain.exception.ProductoNoDisponibleException;
 import com.manuelceron.pedidos.domain.exception.TransicionEstadoInvalidaException;
 import com.manuelceron.pedidos.domain.model.Actor;
 import com.manuelceron.pedidos.domain.model.EstadoPedido;
 import com.manuelceron.pedidos.domain.model.ItemPedido;
 import com.manuelceron.pedidos.domain.model.Pedido;
+import com.manuelceron.pedidos.domain.model.Producto;
 import com.manuelceron.pedidos.domain.model.Rol;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -39,11 +43,15 @@ class PedidoServiceTest {
 
     private static final Instant AHORA = Instant.parse("2026-12-11T15:00:00Z");
     private static final List<ItemPedido> ITEMS = List.of(new ItemPedido("Ajiaco", 1, new BigDecimal("28000")));
+    private static final UUID RESTAURANTE = UUID.randomUUID();
+    private static final Producto AJIACO = Producto.nuevo(RESTAURANTE, "Ajiaco", new BigDecimal("28000"));
 
     @Mock
     PedidoRepositoryPort pedidos;
     @Mock
     EventosPedidoPort eventos;
+    @Mock
+    CatalogoPort catalogo;
 
     PedidoService service;
     Pedido pedido;
@@ -51,21 +59,23 @@ class PedidoServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new PedidoService(pedidos, eventos, Clock.fixed(AHORA, ZoneOffset.UTC));
+        service = new PedidoService(pedidos, eventos, catalogo, Clock.fixed(AHORA, ZoneOffset.UTC));
         pedido = Pedido.crear(UUID.randomUUID(), UUID.randomUUID(), ITEMS, AHORA);
         restaurante = new Actor(pedido.restauranteId(), Rol.RESTAURANTE);
     }
 
     @Test
-    void crearGuardaElPedidoYRegistraElEventoPedidoCreado() {
+    void crearTomaNombreYPrecioDelMenuYRegistraElEventoPedidoCreado() {
+        when(catalogo.productosDe(RESTAURANTE)).thenReturn(List.of(AJIACO));
         when(pedidos.guardar(any())).thenAnswer(inv -> inv.getArgument(0));
         UUID cliente = UUID.randomUUID();
 
-        service.crear(cliente, UUID.randomUUID(), ITEMS);
+        service.crear(cliente, RESTAURANTE, List.of(new CrearPedidoUseCase.Linea(AJIACO.id(), 2)));
 
         ArgumentCaptor<Pedido> guardado = ArgumentCaptor.forClass(Pedido.class);
         verify(pedidos).guardar(guardado.capture());
         assertThat(guardado.getValue().clienteId()).isEqualTo(cliente);
+        assertThat(guardado.getValue().items()).containsExactly(new ItemPedido("Ajiaco", 2, new BigDecimal("28000")));
         assertThat(guardado.getValue().estado()).isEqualTo(EstadoPedido.CREADO);
         assertThat(guardado.getValue().creadoEn()).isEqualTo(AHORA);
 
@@ -73,6 +83,17 @@ class PedidoServiceTest {
         verify(eventos).registrar(evento.capture());
         assertThat(evento.getValue().tipo()).isEqualTo(EventoPedido.PEDIDO_CREADO);
         assertThat(evento.getValue().pedidoId()).isEqualTo(guardado.getValue().id());
+    }
+
+    @Test
+    void unPlatoQueNoEstaEnElMenuDeEseRestauranteNoCreaNada() {
+        when(catalogo.productosDe(RESTAURANTE)).thenReturn(List.of(AJIACO));
+        UUID platoDeOtroRestaurante = UUID.randomUUID();
+
+        assertThatThrownBy(() -> service.crear(UUID.randomUUID(), RESTAURANTE,
+                List.of(new CrearPedidoUseCase.Linea(platoDeOtroRestaurante, 1))))
+                .isInstanceOf(ProductoNoDisponibleException.class);
+        verifyNoInteractions(pedidos, eventos);
     }
 
     @Test

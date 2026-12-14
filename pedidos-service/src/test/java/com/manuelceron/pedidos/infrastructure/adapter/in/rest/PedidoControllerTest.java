@@ -72,25 +72,26 @@ class PedidoControllerTest {
 
         mvc.perform(post("/pedidos").principal(token(cliente)).contentType(MediaType.APPLICATION_JSON).content("""
                         {"restauranteId":"%s",
-                         "items":[{"plato":"Arepa de choclo","cantidad":2,"precioUnitario":9000}]}
-                        """.formatted(pedido.restauranteId())))
+                         "items":[{"productoId":"%s","cantidad":2}]}
+                        """.formatted(pedido.restauranteId(), UUID.randomUUID())))
                 .andExpect(status().isCreated())
                 .andExpect(header().string("Location", "/pedidos/" + pedido.id()))
                 .andExpect(jsonPath("$.estado").value("CREADO"))
-                .andExpect(jsonPath("$.total").value(18000));
+                .andExpect(jsonPath("$.total").value(18000))
+                .andExpect(jsonPath("$.items[0].plato").value("Arepa de choclo"));
     }
 
     @Test
     void entradaInvalidaDevuelve400ComoProblemDetail() throws Exception {
         mvc.perform(post("/pedidos").principal(token(new Actor(UUID.randomUUID(), Rol.CLIENTE)))
                         .contentType(MediaType.APPLICATION_JSON).content("""
-                        {"items":[{"plato":"","cantidad":0,"precioUnitario":-5}]}
+                        {"items":[{"cantidad":0}]}
                         """))
                 .andExpect(status().isBadRequest())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
                 .andExpect(jsonPath("$.status").value(400))
                 .andExpect(jsonPath("$.errores[*].campo").value(org.hamcrest.Matchers.containsInAnyOrder(
-                        "restauranteId", "items[0].plato", "items[0].cantidad", "items[0].precioUnitario")));
+                        "restauranteId", "items[0].productoId", "items[0].cantidad")));
         verifyNoInteractions(crearPedido);
     }
 
