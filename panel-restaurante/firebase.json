@@ -1,0 +1,18 @@
+{
+  "hosting": {
+    "public": "dist/panel-restaurante/browser",
+    "ignore": ["firebase.json", "**/.*"],
+    "rewrites": [
+      { "source": "/auth/**", "run": { "serviceId": "pedidos-service", "region": "us-central1" } },
+      { "source": "/pedidos", "run": { "serviceId": "pedidos-service", "region": "us-central1" } },
+      { "source": "/pedidos/**", "run": { "serviceId": "pedidos-service", "region": "us-central1" } },
+      { "source": "**", "destination": "/index.html" }
+    ],
+    "headers": [
+      {
+        "source": "**/*.@(js|css)",
+        "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }]
+      }
+    ]
+  }
+}

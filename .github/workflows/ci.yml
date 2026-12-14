@@ -58,3 +58,52 @@ jobs:
       # Vitest in jsdom: no browser needed
       - run: npx ng test --watch=false
       - run: npx ng build
+
+  # Runs only after every test job passed, on main, and only while the GCP variables exist
+  # (infra/gcp/02-variables-github.sh sets them, borrar-todo.sh removes them).
+  deploy-gcp:
+    needs: [pedidos-service, notificaciones-service, panel-restaurante]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.GCP_PROJECT_ID != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # lets the job ask GitHub for an OIDC token, which Google trades for a short-lived one
+    env:
+      PROJECT: ${{ vars.GCP_PROJECT_ID }}
+      REGION: ${{ vars.GCP_REGION }}
+      IMAGE: ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/domicilios/pedidos-service:${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v7
+      # Workload Identity Federation: no JSON key stored anywhere
+      - uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SA }}
+      - uses: google-github-actions/setup-gcloud@v3
+
+      - name: Build and push the pedidos-service image
+        run: |
+          gcloud auth configure-docker "$REGION-docker.pkg.dev" --quiet
+          docker build --build-arg MAVEN_MIRROR=https://maven-central.storage-download.googleapis.com/maven2/ -t "$IMAGE" pedidos-service
+          docker push "$IMAGE"
+
+      # scales to zero when idle; one instance at most, which also caps the database connections
+      - name: Deploy pedidos-service to Cloud Run
+        run: |
+          gcloud run deploy pedidos-service --image="$IMAGE" --region="$REGION" \
+            --service-account="pedidos-run@$PROJECT.iam.gserviceaccount.com" \
+            --allow-unauthenticated --min-instances=0 --max-instances=1 --cpu=1 --memory=1Gi --cpu-boost \
+            --set-env-vars="SPRING_PROFILES_ACTIVE=gcp,GCP_PROJECT_ID=$PROJECT,CLOUD_SQL_INSTANCE=$PROJECT:$REGION:domicilios-db,DATABASE_USER=pedidos" \
+            --set-secrets="DATABASE_PASSWORD=db-password:latest,JWT_SECRET=jwt-secret:latest"
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+          cache: npm
+          cache-dependency-path: panel-restaurante/package-lock.json
+      - name: Deploy the panel to Firebase Hosting
+        working-directory: panel-restaurante
+        run: |
+          npm ci
+          npx ng build
+          npx firebase-tools@15.39.0 deploy --only hosting --project "$PROJECT" --non-interactive
