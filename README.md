@@ -11,8 +11,8 @@ Food orders between clients and restaurants: two small services and a restaurant
   notification history in MongoDB, idempotently.
 - **panel-restaurante** (Angular 22): the restaurant logs in, sees its orders and moves them along.
 
-It runs locally with Docker Compose (Kafka, Redis) and on Google Cloud (Cloud Run, Cloud SQL, Pub/Sub,
-Firebase Hosting); the switch between the two is a Spring profile.
+It runs locally with Docker Compose (Kafka, Redis). It is also prepared for Google Cloud (Cloud Run, Cloud SQL,
+Pub/Sub, Firebase Hosting) through a Spring profile, but it is not deployed there: Cloud SQL costs money.
 
 A portfolio project: small on purpose, with tests at every layer and the trade-offs written down.
 
@@ -67,7 +67,7 @@ pedidos-service/src/main/java/com/manuelceron/pedidos/
 └── infrastructure/  adapter/in/rest, adapter/out/{persistence,catalogo,outbox,kafka}, security, config
 ```
 
-## On Google Cloud
+## On Google Cloud (prepared, not deployed)
 
 ```mermaid
 flowchart LR
@@ -80,14 +80,14 @@ flowchart LR
     GH --> FH
 ```
 
-The same image runs in both places. With `SPRING_PROFILES_ACTIVE=gcp`:
+The same image is meant for both places. With `SPRING_PROFILES_ACTIVE=gcp`:
 
 - the outbox relay publishes through `PubSubPublicadorEventos` instead of `KafkaPublicadorEventos`. Both
   implement the `PublicadorEventos` port, so the domain, the use cases and the outbox did not change;
 - the menu cache is off (no Memorystore, the most expensive piece), and menus are read from PostgreSQL;
 - the database is Cloud SQL through Google's Java connector, authorized by the service's own identity.
 
-notificaciones-service is not deployed on GCP: it would need a Pub/Sub consumer and a hosted MongoDB.
+notificaciones-service is not part of the GCP setup: it would need a Pub/Sub consumer and a hosted MongoDB.
 A pull subscription (`pedidos-eventos-demo`) shows the events during a demo.
 
 Deploying, cheapest settings first (scripts in [`infra/gcp`](infra/gcp)):
