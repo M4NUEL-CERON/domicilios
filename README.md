@@ -2,11 +2,14 @@
 
 [![CI](https://github.com/M4NUEL-CERON/domicilios/actions/workflows/ci.yml/badge.svg)](https://github.com/M4NUEL-CERON/domicilios/actions/workflows/ci.yml)
 
-Food orders between clients and restaurants: two small services and a restaurant panel.
+Food orders between clients and restaurants: three small services and a restaurant panel.
 
 - **pedidos-service** (Java 25, Spring Boot 4): users, restaurant menus and orders. Hexagonal architecture,
   PostgreSQL + Flyway, JWT security, a Redis cache for menus, and order events published to Kafka through a
   transactional outbox.
+- **seguimiento-service** (Java 25, Spring WebFlux): the courier's live location. Reactive end to end:
+  WebFlux, R2DBC to PostgreSQL, WebClient to pedidos-service with the caller's own token, and Server-Sent
+  Events so the client sees each new position as it arrives.
 - **notificaciones-service** (TypeScript, NestJS 12): consumes the order events and keeps each user's
   notification history in MongoDB, idempotently.
 - **panel-restaurante** (Angular 22): the restaurant logs in, sees its orders and moves them along.
@@ -157,6 +160,8 @@ account. `ng serve` proxies `/auth` and `/pedidos` to `localhost:8080`, so there
 | GET | `/pedidos` | logged in | My orders (as client or as restaurant) |
 | GET | `/pedidos/{id}` | the order's client or restaurant | One order (404 for anyone else) |
 | PATCH | `/pedidos/{id}/estado` | client or restaurant, per state | Move the order |
+| POST | `/pedidos/{id}/ubicaciones` (port 8081) | the order's restaurant | Report where the courier is (order must be `EN_CAMINO`) |
+| GET | `/pedidos/{id}/ubicaciones` (port 8081) | the order's client or restaurant | `text/event-stream`: last location, then each new one |
 | GET | `/notificaciones` (port 3000) | logged in | My notification history |
 
 Errors from pedidos-service are RFC 9457 problem details (`application/problem+json`): 400 with the failing
@@ -167,11 +172,13 @@ the menu or is sold out.
 
 ```bash
 cd pedidos-service && mvn verify                  # 51 tests; PostgreSQL, Kafka, Redis and the Pub/Sub emulator in Testcontainers
+cd seguimiento-service && mvn verify              # 18 tests; H2 in memory through R2DBC, no Docker
 cd notificaciones-service && npm ci && npm test   # 22 tests; MongoDB in Testcontainers
 cd panel-restaurante && npm ci && npx ng test --watch=false   # 8 tests; Vitest
 ```
 
-The first two need Docker running. GitHub Actions runs the three suites on every push.
+pedidos-service and notificaciones-service need Docker running. GitHub Actions runs the four suites on every
+push.
 
 What they cover: the state machine and permissions (unit), use cases with mocked ports (Mockito), the web
 layer alone (MockMvc), the whole HTTP flow with real tokens, N+1 queries counted with Hibernate statistics,
@@ -179,6 +186,26 @@ optimistic locking, the outbox reaching a real Kafka once and in order, the menu
 invalidation, Redis down), Pub/Sub ordering and recovery after a failed publish, idempotent consumption with
 sequential and concurrent duplicates, and in the panel the HTTP service with its interceptor and the orders
 screen.
+
+### seguimiento-service: why reactive, and how
+
+A follower keeps an HTTP connection open for the whole delivery. With one thread per request (Spring MVC)
+that is one blocked thread per client watching a map; with WebFlux a few event-loop threads serve all of them.
+That only holds if nothing blocks, so the database is reached through R2DBC, not JDBC, and pedidos-service
+through WebClient, not RestTemplate.
+
+- **Access stays in pedidos-service.** Before saving or streaming, the service calls `GET /pedidos/{id}` with
+  the caller's own bearer token, read from the Reactor context (`ReactiveSecurityContextHolder`), not from a
+  `ThreadLocal`: one request may run on several threads. A 404 or 403 there is the answer here too.
+- **Fail closed.** pedidos-service gets 2 seconds and one retry on a transient error (never on a 404/403);
+  after that the answer is 503, not "allowed".
+- **Saved before shown.** A location is published to followers only after the database confirmed it.
+- **Errors before the stream.** The access check returns a `Mono` first, so a 404/403 leaves as problem+json
+  instead of breaking an event stream that already started.
+- **Idle connections survive.** A `:latido` comment every 15 seconds keeps proxies from closing the stream.
+- **Tests:** domain rules, the use cases with `StepVerifier`, the WebClient adapter against a stub
+  `ExchangeFunction` (token forwarded, 404/403 not retried, one retry then 503, timeout), and the whole HTTP
+  flow with `WebTestClient` including the SSE stream.
 
 ## Decisions and known limits
 
@@ -194,5 +221,8 @@ Shortcuts taken on purpose:
 - Published outbox rows are never deleted.
 - `POST /pedidos` has no idempotency key: a retried request creates a second order.
 - notificaciones-service answers 401 with NestJS's default JSON, not RFC 9457.
+- seguimiento-service keeps the live feed in memory (a Reactor `Sinks.Many`), so it runs as one instance; with
+  several, the feed would go through Redis Pub/Sub. A location saved while a follower is connecting can be
+  skipped (the next one arrives seconds later). Its schema is a `schema.sql`, not Flyway.
 - The panel keeps the token in `sessionStorage` (readable by scripts on the page) and does not update by
   itself: the restaurant presses "Actualizar".

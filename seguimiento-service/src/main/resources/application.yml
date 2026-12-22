@@ -1,0 +1,22 @@
+spring:
+  application:
+    name: seguimiento-service
+  r2dbc:
+    url: ${DATABASE_URL:r2dbc:postgresql://localhost:5432/seguimiento}
+    username: ${DATABASE_USER:postgres}
+    password: ${DATABASE_PASSWORD:postgres}
+  sql:
+    init:
+      # shortcut: schema.sql with IF NOT EXISTS instead of Flyway (Flyway needs JDBC); move to Flyway when the table changes
+      mode: always
+
+server:
+  port: ${PORT:8081}
+
+app:
+  jwt:
+    # the same base64 key as pedidos-service; no default, so the app never starts with a known key
+    secret: ${JWT_SECRET}
+  pedidos:
+    url: ${PEDIDOS_URL:http://localhost:8080}
+    timeout: 2s

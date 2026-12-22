@@ -66,6 +66,21 @@ services:
       redis: { condition: service_healthy }
       kafka: { condition: service_healthy }
 
+  seguimiento-service:
+    build: ./seguimiento-service
+    environment:
+      # shortcut: same PostgreSQL database as pedidos (its own table); give it its own database if the services split teams
+      DATABASE_URL: r2dbc:postgresql://postgres:5432/pedidos
+      DATABASE_USER: postgres
+      DATABASE_PASSWORD: postgres
+      PEDIDOS_URL: http://pedidos-service:8080
+      JWT_SECRET: ${JWT_SECRET:?Define JWT_SECRET en .env (ver .env.example)}
+    ports:
+      - "${SEGUIMIENTO_PORT:-8081}:8081"
+    depends_on:
+      postgres: { condition: service_healthy }
+      pedidos-service: { condition: service_started }
+
   notificaciones-service:
     build: ./notificaciones-service
     environment:
