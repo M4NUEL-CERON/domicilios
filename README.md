@@ -2,6 +2,8 @@
 
 [![CI](https://github.com/M4NUEL-CERON/domicilios/actions/workflows/ci.yml/badge.svg)](https://github.com/M4NUEL-CERON/domicilios/actions/workflows/ci.yml)
 
+![Domicilios at a glance: the restaurant panel calls pedidos-service, which publishes order events to Kafka for notificaciones-service; stack chips below](docs/preview.jpg)
+
 Food orders between clients and restaurants: three small services and a restaurant panel.
 
 - **pedidos-service** (Java 25, Spring Boot 4): users, restaurant menus and orders. Hexagonal architecture,
